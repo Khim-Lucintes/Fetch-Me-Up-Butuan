@@ -31,7 +31,8 @@ export default function AdminDashboard() {
     totalUsers: 0,
     totalDrivers: 0,
     revenue: 0,
-    activeRides: 0
+    activeRides: 0,
+    totalRides: 0
   })
   const [users, setUsers] = useState<any[]>([])
   const [drivers, setDrivers] = useState<any[]>([])
@@ -51,9 +52,8 @@ export default function AdminDashboard() {
     setLoading(true)
     try {
       const { data: { user } } = await supabase.auth.getUser()
-      setIsOnline(!!user || true) // Simplified check
+      setIsOnline(!!user || true)
       console.log("Admin: Logged in as:", user?.email)
-      console.log("Admin: Starting data fetch...")
     } catch (e) {
       setIsOnline(false)
     }
@@ -62,55 +62,43 @@ export default function AdminDashboard() {
       // 1. Fetch Stats
       const { count: userCount } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'user')
       const { count: driverCount } = await supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'driver')
+      const { count: totalRidesCount } = await supabase.from('rides').select('*', { count: 'exact', head: true })
       const { data: completedRides } = await supabase.from('rides').select('fare_estimate').eq('status', 'completed')
       const { count: activeRidesCount } = await supabase.from('rides').select('*', { count: 'exact', head: true }).eq('status', 'ongoing')
-
       const totalRevenue = completedRides?.reduce((acc, ride) => acc + (Number(ride.fare_estimate) * 0.15), 0) || 0
 
-      // 2. Fetch Users
-      const { data: userData } = await supabase.from('profiles').select('*').eq('role', 'user')
-      
-      // 3. Fetch Drivers
+      // 2. Fetch Users with their ride count
+      const { data: userData } = await supabase
+        .from('profiles')
+        .select('*, rides(count)')
+        .eq('role', 'user')
+
+      // 3. Fetch Drivers with avg rating and online status from locations table
       const { data: driverData } = await supabase.from('profiles').select('*').eq('role', 'driver')
+      const { data: activeLocations } = await supabase.from('locations').select('driver_id, updated_at')
 
-      // MOCK DATA FALLBACK (If connection fails or DB is empty)
-      if (!userData || userData.length === 0) {
-        console.log("Admin: Using Mock Data for demo")
-        setUsers([
-          { id: '1', full_name: 'John Doe (Demo)', email: 'john@example.com', created_at: new Date().toISOString() },
-          { id: '2', full_name: 'Jane Smith (Demo)', email: 'jane@example.com', created_at: new Date().toISOString() }
-        ])
-        setDrivers([
-          { id: '3', full_name: 'Fast Driver (Demo)', phone_number: '09123456789', vehicle_type: 'Tricycle', rating: 4.8, status: 'Active' },
-          { id: '4', full_name: 'Bad Driver (Demo)', phone_number: '09987654321', vehicle_type: 'Car', rating: 3.2, status: 'Inactive' }
-        ])
-        setStats({
-          totalUsers: 2,
-          totalDrivers: 2,
-          revenue: 450.50,
-          activeRides: 1
-        })
-      } else {
-        setUsers(userData)
-        setStats({
-          totalUsers: userCount || 0,
-          totalDrivers: driverCount || 0,
-          revenue: totalRevenue,
-          activeRides: activeRidesCount || 0
-        })
+      const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+      const processedDrivers = await Promise.all((driverData || []).map(async (d) => {
+        const { data: reviews } = await supabase.from('reviews').select('rating').eq('driver_id', d.id)
+        const avg = reviews?.length ? reviews.reduce((a: number, b: any) => a + b.rating, 0) / reviews.length : 0
+        const location = activeLocations?.find(l => l.driver_id === d.id)
+        const isOnlineNow = location && location.updated_at > tenMinutesAgo
+        return { ...d, rating: avg, status: isOnlineNow ? 'Online' : 'Offline' }
+      }))
 
-        // Process Drivers
-        const processedDrivers = await Promise.all((driverData || []).map(async (d) => {
-          const { data: reviews } = await supabase.from('reviews').select('rating').eq('driver_id', d.id)
-          const avg = reviews?.length ? reviews.reduce((a, b) => a + b.rating, 0) / reviews.length : 5.0
-          return { ...d, rating: avg, status: 'Active' }
-        }))
-        setDrivers(processedDrivers)
-      }
+      setUsers(userData || [])
+      setDrivers(processedDrivers)
+      setStats({
+        totalUsers: userCount || 0,
+        totalDrivers: driverCount || 0,
+        revenue: totalRevenue,
+        activeRides: activeRidesCount || 0,
+        totalRides: totalRidesCount || 0
+      })
 
     } catch (error: any) {
       console.error("Admin Fetch Error:", error)
-      toast.error("Offline Mode: Showing Demo Data")
+      toast.error("Failed to load dashboard data")
     } finally {
       setLoading(false)
     }
@@ -265,8 +253,8 @@ export default function AdminDashboard() {
                   {[
                     { label: 'Total Users', value: stats.totalUsers, icon: Users, color: 'blue' },
                     { label: 'Total Drivers', value: stats.totalDrivers, icon: Car, color: 'emerald' },
-                    { label: 'Platform Revenue', value: `₱${stats.revenue.toLocaleString()}`, icon: TrendingUp, color: 'amber' },
-                    { label: 'Active Rides', value: stats.activeRides, icon: Activity, color: 'red' }
+                    { label: 'Platform Revenue', value: `₱${stats.revenue.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, icon: TrendingUp, color: 'amber' },
+                    { label: 'Active Rides', value: stats.activeRides, icon: Activity, color: 'red' },
                   ].map((stat, i) => (
                     <div key={i} className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm hover:shadow-xl transition-all group">
                       <div className="flex items-start justify-between">
@@ -363,7 +351,7 @@ export default function AdminDashboard() {
                           <td className="px-8 py-6">
                             <div className="flex items-center gap-2">
                               <TrendingUp className="w-4 h-4 text-emerald-500" />
-                              <span className="text-sm font-black italic">{user.rides?.[0]?.count || 0} Trips</span>
+                              <span className="text-sm font-black italic">{(user.rides as any)?.[0]?.count ?? 0} Trips</span>
                             </div>
                           </td>
                           <td className="px-8 py-6 text-xs font-bold text-slate-400 uppercase tracking-widest">{new Date(user.created_at).toLocaleDateString()}</td>
@@ -439,8 +427,8 @@ export default function AdminDashboard() {
                           </td>
                           <td className="px-8 py-6">
                             <div className="flex items-center gap-2">
-                              <div className={`w-2 h-2 rounded-full ${driver.status === 'Active' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300'}`} />
-                              <span className={`text-[10px] font-black uppercase tracking-widest ${driver.status === 'Active' ? 'text-emerald-600' : 'text-slate-400'}`}>
+                              <div className={`w-2 h-2 rounded-full ${driver.status === 'Online' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300'}`} />
+                              <span className={`text-[10px] font-black uppercase tracking-widest ${driver.status === 'Online' ? 'text-emerald-600' : 'text-slate-400'}`}>
                                 {driver.status}
                               </span>
                             </div>
@@ -518,8 +506,8 @@ export default function AdminDashboard() {
                         <p className="font-bold text-slate-700">{new Date(selectedUser.created_at).toLocaleDateString(undefined, { dateStyle: 'long' })}</p>
                       </div>
                       <div>
-                        <p className="text-[10px] font-black text-slate-300 uppercase tracking-widest mb-1">Preferred Vehicle</p>
-                        <p className="font-bold text-slate-700">Tricycle (Most frequent)</p>
+                        <p className="text-[10px] font-black text-slate-300 uppercase tracking-widest mb-1">Total Trips</p>
+                        <p className="font-bold text-slate-700">{(selectedUser.rides as any)?.[0]?.count ?? 0} rides taken</p>
                       </div>
                     </div>
                   </div>

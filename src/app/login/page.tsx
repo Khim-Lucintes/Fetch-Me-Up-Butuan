@@ -41,7 +41,7 @@ function LoginContent() {
   )
   
   // OTP States
-  const [otp, setOtp] = useState(['', '', '', '', '', '', '', ''])
+  const [otp, setOtp] = useState(['', '', '', '', '', ''])
   const [step, setStep] = useState<'auth' | 'verify'>('auth')
   const [timer, setTimer] = useState(0)
   
@@ -151,8 +151,8 @@ function LoginContent() {
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault()
     const token = otp.join('')
-    if (token.length !== 8) {
-      toast.error("Please enter the 8-digit code.")
+    if (token.length !== 6) {
+      toast.error("Please enter the 6-digit code.")
       return
     }
 
@@ -184,7 +184,7 @@ function LoginContent() {
     setOtp(newOtp)
 
     // Move to next input if value is entered
-    if (value && index < 7) {
+    if (value && index < 5) {
       inputRefs.current[index + 1]?.focus()
     }
   }
@@ -227,12 +227,12 @@ function LoginContent() {
           </button>
           <h3 className="text-2xl font-bold text-slate-900">Enter Verification Code</h3>
           <p className="text-slate-500 text-sm">
-            Enter the 8-digit code sent to <span className="font-bold text-slate-900">{email}</span>.
+            Enter the 6-digit code sent to <span className="font-bold text-slate-900">{email}</span>.
           </p>
         </div>
 
         <form onSubmit={handleVerifyOtp} className="space-y-8">
-          <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+          <div className="grid grid-cols-6 gap-2">
             {otp.map((digit, idx) => (
               <input
                 key={idx}
